@@ -1,11 +1,19 @@
-<div align="center">
+# StockFlow — ระบบจัดการสต็อกและคลังสินค้า (Inventory Management System)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+เว็บแอปพลิเคชันบริหารจัดการสต็อกสินค้าสำหรับร้านค้าปลีก รองรับการซิงค์ข้อมูลแบบ Real-time สำหรับพนักงานหลายคน การสแกน Barcode/QR Code ผ่านกล้องหรือเครื่องสแกน USB การตรวจนับสต็อกจริง วางแผนสั่งซื้อสินค้าใกล้หมด และพิมพ์ฉลากบาร์โค้ด Code128
 
-  <h1>Built with AI Studio</h2>
+## ความสามารถหลัก
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **จัดการรายการสินค้า**: เพิ่ม แก้ไข ลบ แยกหมวดหมู่ ราคาทุน/ราคาขาย จุดแจ้งเตือนใกล้หมด และเป้าหมายสต็อก
+- **รับเข้า / เบิกจ่ายแบบ Real-time**: บันทึกความเคลื่อนไหวสต็อกพร้อมประวัติผู้ทำรายการและหมายเหตุ ซิงค์ตรงกันทุกเครื่องทันที
+- **ตรวจนับสต็อกจริง (Stock Reconciliation)**: ปรับยอดคงเหลือจริงเทียบยอดในระบบ พร้อมบันทึกประวัติ `ADJUST`
+- **สแกน Barcode / QR Code**: สแกนผ่านกล้องมือถือหรือเครื่องยิงบาร์โค้ด เพื่อค้นหา รับเข้า หรือเบิกออกอย่างรวดเร็ว
+- **วางแผนสั่งซื้อ (Reorder Planner)**: สรุปรายการสินค้าใกล้หมด พร้อมคำนวณจำนวนที่ควรสั่งเพิ่มและประมาณการงบสั่งซื้อ
+- **พิมพ์ฉลากบาร์โค้ด & ส่งออก CSV**: สร้างสติกเกอร์บาร์โค้ด Code128 พร้อมพิมพ์ และส่งออกข้อมูลสินค้า/ประวัติเป็นไฟล์ CSV
+- **คลังร้านค้าร่วมกัน**: สร้างหรือเข้าร่วมคลังร้านค้าด้วยรหัสร้านค้าและรหัสเชิญพนักงาน
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## วิธี Deploy บน Vercel
 
-</div>
+1. นำ Repository จาก GitHub ไป Import ใน Vercel (Framework Preset: `Vite`, Build Command: `npm run build`, Output Directory: `dist`)
+2. ไฟล์ `vercel.json` และ `.npmrc` ถูกตั้งค่าไว้พร้อมสำหรับ SPA routing และการติดตั้งแพ็กเกจแล้ว
+3. หลังได้โดเมนจาก Vercel แล้ว ให้นำโดเมนไปเพิ่มใน **Firebase Console -> Authentication -> Settings -> Authorized domains** และเปิดใช้งาน **Email/Password** ใน **Sign-in method**

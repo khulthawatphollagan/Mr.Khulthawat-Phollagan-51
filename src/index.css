@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono-code {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .barcode-print-area,
+  .barcode-print-area * {
+    visibility: visible;
+  }
+  .barcode-print-area {
+    position: fixed;
+    inset: 0;
+    background: white;
+    padding: 16px;
+  }
+}

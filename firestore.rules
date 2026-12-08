@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'khulthawat.phollagan@intrachai.ac.th';
+    }
+
+    function isStoreMember(storeId) {
+      return isVerified() && exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid));
+    }
+
+    function isStoreOwner(storeId) {
+      return isVerified() && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'activeStoreId', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'activeStoreId', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.activeStoreId is string && data.activeStoreId.size() <= 128 &&
+        (data.activeStoreId == '' || isValidId(data.activeStoreId)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'joinCode', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'ownerId', 'joinCode', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidId(data.ownerId) &&
+        data.joinCode is string && data.joinCode.size() >= 6 && data.joinCode.size() <= 12 && data.joinCode.matches('^[A-Z0-9]+$') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStoreMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'inviteCode', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'inviteCode', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role is string && data.role in ['owner', 'staff'] &&
+        data.inviteCode is string && data.inviteCode.size() <= 12 &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['storeId', 'barcode', 'name', 'category', 'unit', 'costPrice', 'price', 'stock', 'minStock', 'targetStock', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['storeId', 'barcode', 'name', 'category', 'unit', 'costPrice', 'price', 'stock', 'minStock', 'targetStock', 'createdAt', 'updatedAt']) &&
+        isValidId(data.storeId) &&
+        data.barcode is string && data.barcode.size() >= 1 && data.barcode.size() <= 64 && data.barcode.matches('^[a-zA-Z0-9_\\-\\.]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() <= 80 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32 &&
+        (data.costPrice is int || data.costPrice is float) && data.costPrice >= 0 && data.costPrice <= 10000000 &&
+        (data.price is int || data.price is float) && data.price >= 0 && data.price <= 10000000 &&
+        data.stock is int && data.stock >= 0 && data.stock <= 10000000 &&
+        data.minStock is int && data.minStock >= 0 && data.minStock <= 10000000 &&
+        data.targetStock is int && data.targetStock >= 0 && data.targetStock <= 10000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['storeId', 'productId', 'barcode', 'productName', 'type', 'quantity', 'previousStock', 'newStock', 'staff', 'performedByUid', 'note', 'timestamp']) &&
+        data.keys().hasOnly(['storeId', 'productId', 'barcode', 'productName', 'type', 'quantity', 'previousStock', 'newStock', 'staff', 'performedByUid', 'note', 'timestamp']) &&
+        isValidId(data.storeId) &&
+        isValidId(data.productId) &&
+        data.barcode is string && data.barcode.size() >= 1 && data.barcode.size() <= 64 && data.barcode.matches('^[a-zA-Z0-9_\\-\\.]+$') &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
+        data.type is string && data.type in ['IN', 'OUT', 'ADJUST'] &&
+        data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000 &&
+        data.previousStock is int && data.previousStock >= 0 && data.previousStock <= 10000000 &&
+        data.newStock is int && data.newStock >= 0 && data.newStock <= 10000000 &&
+        data.staff is string && data.staff.size() >= 1 && data.staff.size() <= 80 &&
+        isValidId(data.performedByUid) &&
+        data.note is string && data.note.size() <= 240 &&
+        data.timestamp is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profiles (strictly owner-only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        (
+          incoming().createdAt == existing().createdAt ||
+          (!('createdAt' in existing()) && incoming().createdAt == request.time)
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeStoreId', 'role']);
+      allow delete: if false;
+    }
+
+    // 2. Shared Retail Store Workspaces
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId) && (isStoreMember(storeId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(storeId) &&
+        isVerified() &&
+        isValidStore(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(storeId) &&
+        isValidStore(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isStoreOwner(storeId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'joinCode']);
+      allow delete: if false;
+
+      // 2a. Store Members (Master Gate for Store Access)
+      match /members/{userId} {
+        allow get: if isValidId(storeId) && isValidId(userId) && (isStoreMember(storeId) || isOwner(userId) || isAdmin());
+        allow list: if isValidId(storeId) && (isStoreMember(storeId) || isAdmin());
+        allow create: if isValidId(storeId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidStoreMember(incoming()) &&
+          incoming().uid == userId &&
+          incoming().joinedAt == request.time &&
+          exists(/databases/$(database)/documents/stores/$(storeId)) &&
+          (
+            (
+              incoming().role == 'owner' &&
+              get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid
+            ) ||
+            (
+              incoming().role == 'staff' &&
+              incoming().inviteCode == get(/databases/$(database)/documents/stores/$(storeId)).data.joinCode
+            )
+          );
+        allow update: if isValidId(storeId) &&
+          isValidId(userId) &&
+          isValidStoreMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt &&
+          (
+            isStoreOwner(storeId) ||
+            isAdmin() ||
+            (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']))
+          );
+        allow delete: if isValidId(storeId) &&
+          isValidId(userId) &&
+          (isStoreOwner(storeId) || isAdmin()) &&
+          userId != get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId;
+      }
+
+      // 2b. Store Inventory Products
+      match /products/{productId} {
+        allow get: if isValidId(storeId) && isValidId(productId) && (isStoreMember(storeId) || isAdmin());
+        allow list: if isValidId(storeId) && (isStoreMember(storeId) || isAdmin());
+        allow create: if isValidId(storeId) &&
+          isValidId(productId) &&
+          isStoreMember(storeId) &&
+          isValidProduct(incoming()) &&
+          incoming().storeId == storeId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(storeId) &&
+          isValidId(productId) &&
+          (isStoreMember(storeId) || isAdmin()) &&
+          isValidProduct(incoming()) &&
+          incoming().storeId == existing().storeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['barcode', 'name', 'category', 'unit', 'costPrice', 'price', 'minStock', 'targetStock', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+          );
+        allow delete: if isValidId(storeId) &&
+          isValidId(productId) &&
+          (isStoreOwner(storeId) || isAdmin());
+      }
+
+      // 2c. Store Stock Movement Transactions (Immutable, Atomic with Product Update)
+      match /transactions/{transactionId} {
+        allow get: if isValidId(storeId) && isValidId(transactionId) && (isStoreMember(storeId) || isAdmin());
+        allow list: if isValidId(storeId) && (isStoreMember(storeId) || isAdmin());
+        allow create: if isValidId(storeId) &&
+          isValidId(transactionId) &&
+          isStoreMember(storeId) &&
+          isValidTransaction(incoming()) &&
+          incoming().storeId == storeId &&
+          incoming().performedByUid == request.auth.uid &&
+          incoming().timestamp == request.time &&
+          exists(/databases/$(database)/documents/stores/$(storeId)/products/$(incoming().productId)) &&
+          getAfter(/databases/$(database)/documents/stores/$(storeId)/products/$(incoming().productId)).data.updatedAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
